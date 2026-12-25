@@ -1,0 +1,56 @@
+// Jalvigyaan App - Production Firestore Security Rules
+// These rules should replace the test mode rules before the 30-day limit
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Users collection - users can only read/write their own data
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+      
+      // Allow admin to read all users (replace with your admin email / custom claim in production)
+      allow read: if request.auth != null 
+        && request.auth.token.email == 'admin@example.com';
+      
+      // Validate user data structure on write
+      allow write: if request.auth != null 
+        && request.auth.uid == userId
+        && validateUserData(resource.data);
+    }
+    
+    // Reports collection - authenticated users can create, users can read all
+    match /reports/{reportId} {
+      // Anyone can read reports (public safety data)
+      allow read: if request.auth != null;
+      
+      // Only authenticated users can create reports
+      allow create: if request.auth != null && validateReportData(resource.data);
+      
+      // Only report creator or admin can update reports
+      allow update: if request.auth != null && 
+        (request.auth.uid == resource.data.reporterId ||
+         request.auth.token.email == 'admin@example.com');
+      
+      // Only admin can delete reports
+      allow delete: if request.auth != null && 
+        request.auth.token.email == 'admin@example.com';
+    }
+    
+    // Validation functions
+    function validateUserData(data) {
+      return data.keys().hasAll(['userId', 'name', 'email', 'createdAt']) &&
+             data.email is string &&
+             data.name is string &&
+             data.userId is string;
+    }
+    
+    function validateReportData(data) {
+      return data.keys().hasAll(['reportId', 'hazardType', 'urgency', 'location', 'reporterId']) &&
+             data.urgency in ['low', 'medium', 'high', 'critical'] &&
+             data.hazardType is string &&
+             data.location is map &&
+             data.reporterId is string;
+    }
+  }
+}
